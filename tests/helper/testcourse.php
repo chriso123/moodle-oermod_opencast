@@ -30,8 +30,12 @@ use stdClass;
 use tool_opencast\local\api_testable;
 use tool_opencast\local\settings_api;
 
-// @codingStandardsIgnoreLine
+defined('MOODLE_INTERNAL') || die();
+
 require_once(__DIR__ . '/../../../../tests/helper/testcourse.php');
+
+// The classes of the Opencast API library are available after the api class of tool_opencast has been loaded.
+class_exists(api_testable::class);
 
 /**
  * Class testcourse
@@ -124,6 +128,20 @@ class testcourse extends \local_oer\testcourse {
         } catch (\Exception $e) {
             throw new \Exception($e->getMessage());
         }
+    }
+
+    /**
+     * Replace the events api with a mock.
+     *
+     * With the mock the parameters sent to Opencast can be tested. This is not possible with the json files.
+     *
+     * @param \OpencastApi\Rest\OcEventsApi $eventsapi
+     * @return void
+     */
+    public function set_events_api(\OpencastApi\Rest\OcEventsApi $eventsapi): void {
+        $this->set_json_response_for_testapi('api_events_acl_success.json', 'get');
+        $this->set_testapi();
+        api_helper::get_api()->opencastapi->eventsApi = $eventsapi;
     }
 
     /**

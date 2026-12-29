@@ -36,7 +36,7 @@ use local_oer\modules\elements;
  * a subplugin of local_oer has to implement. But for better code readability API functions
  * have been separated from the module class in this subplugin.
  *
- * @coversDefaultClass  \oermod_opencast\module
+ * @covers \oermod_opencast\module
  */
 final class module_test extends \advanced_testcase {
     /**
@@ -65,8 +65,6 @@ final class module_test extends \advanced_testcase {
 
     /**
      * Test send_missing_videos function.
-     *
-     * @covers ::load_elements
      *
      * @return void
      * @throws \dml_exception
@@ -126,8 +124,6 @@ final class module_test extends \advanced_testcase {
     /**
      * Test writable_fields function.
      *
-     * @covers ::writable_fields
-     *
      * @return void
      */
     public function test_writable_fields(): void {
@@ -141,8 +137,6 @@ final class module_test extends \advanced_testcase {
 
     /**
      * Test supported_licences function
-     *
-     * @covers ::supported_licences
      *
      * @return void
      * @throws \dml_exception
@@ -160,8 +154,6 @@ final class module_test extends \advanced_testcase {
 
     /**
      * Test supported_roles function
-     *
-     * @covers ::supported_roles
      *
      * @return void
      */
@@ -185,5 +177,126 @@ final class module_test extends \advanced_testcase {
         $this->assertEquals(module::ROLES[1], $roles[2][0]);
         $this->assertEquals('contributor', $roles[2][1]);
         $this->assertEquals('oermod_opencast', $roles[2][2]);
+    }
+
+    /**
+     * Load the elements of a course with one video.
+     *
+     * @param array $values Values of the video that differ from the default
+     * @return elements
+     */
+    private function load_video(array $values): elements {
+        $eventsapi = $this->createMock(\OpencastApi\Rest\OcEventsApi::class);
+        $video = (object) ($values + [
+            'identifier' => 'abcd',
+            'title' => 'Video',
+            'license' => 'CC-BY',
+            'processing_state' => 'SUCCEEDED',
+            'series' => '',
+            'presenter' => ['Ada Lovelace'],
+            'contributor' => ['Grace Hopper'],
+            'rightsholder' => 'University',
+            'publications' => [(object) ['url' => 'https://example.com/play/abcd', 'media' => []]],
+        ]);
+        $eventsapi->method('getBySeries')->willReturn(['code' => 200, 'reason' => 'OK', 'body' => [$video]]);
+        $testcourse = new testcourse();
+        $course = $testcourse->generate_testcourse_with_opencast_series($this->getDataGenerator());
+        $testcourse->set_events_api($eventsapi);
+        return (new module())->load_elements($course->id);
+    }
+
+    /**
+     * Test that only videos that can be watched are loaded.
+     *
+     * @return void
+     */
+    public function test_load_elements_not_ready(): void {
+        $this->assertCount(1, $this->load_video([]));
+        $this->assertCount(0, $this->load_video(['processing_state' => 'RUNNING']));
+        $this->assertCount(0, $this->load_video(['publications' => []]));
+    }
+
+    /**
+     * Test the licence and the people of a video.
+     *
+     * @return void
+     */
+    public function test_load_elements_values(): void {
+        set_config('addpeopleandroles', 1, 'oermod_opencast');
+        $element = $this->load_video([])->current();
+        $this->assertSame('Video', $element->get_title());
+        $this->assertSame('cc-4.0', $element->get_license());
+        $this->assertSame(element::OERTYPE_EXTERNAL, $element->get_type());
+        $people = [];
+        foreach ($element->get_people() as $person) {
+            $people[$person->role] = $person->fullname;
+        }
+        $this->assertSame(
+            ['Presenter' => 'Ada Lovelace', 'Contributor' => 'Grace Hopper', 'Rightsholder' => 'University'],
+            $people
+        );
+
+        set_config('addpeopleandroles', 0, 'oermod_opencast');
+        $element = $this->load_video(['license' => 'custom'])->current();
+        $this->assertSame([], $element->get_people());
+        $this->assertSame('unknown', $element->get_license());
+    }
+
+    /**
+     * Durations of the media files in milliseconds and the expected text.
+     *
+     * @return array
+     */
+    public static function duration_provider(): array {
+        return [
+            'Not set' => [[], null],
+            'Zero' => [[0], null],
+            'Not a number' => [['abc'], null],
+            'Seconds' => [[59999], '59s'],
+            'Exactly one minute' => [[60000], '1min'],
+            'Minutes and seconds, longest file is used' => [[1000, 125000, 'abc', 3000], '2min 5s'],
+            'More than one hour' => [[3661000], '61min 1s'],
+        ];
+    }
+
+    /**
+     * Test the duration of a video.
+     *
+     * @dataProvider duration_provider
+     * @param array $durations
+     * @param string|null $expected
+     * @return void
+     */
+    public function test_load_elements_duration(array $durations, ?string $expected): void {
+        $media = array_map(static fn($duration): \stdClass => (object) ['duration' => $duration], $durations);
+        $media[] = new \stdClass();
+        $elements = $this->load_video(['publications' => [(object) ['url' => 'https://example.com/play', 'media' => $media]]]);
+        $result = null;
+        foreach ($elements->current()->get_information() as $information) {
+            if ($information->get_metadatafield() == 'duration') {
+                $result = $information->get_name();
+            }
+        }
+        $this->assertSame($expected, $result);
+    }
+
+    /**
+     * Test that the wrapper functions use the values of the element.
+     *
+     * @return void
+     */
+    public function test_wrapper_functions(): void {
+        $element = $this->load_video([])->current();
+        $eventsapi = $this->createMock(\OpencastApi\Rest\OcEventsApi::class);
+        $eventsapi->expects($this->once())->method('updateMetadata')
+            ->with('abcd', api_helper::METADATATYPE, '[{"id":"license","value":"CC-BY"}]')
+            ->willReturn(['code' => 403]);
+        $eventsapi->expects($this->once())->method('getAcl')
+            ->with('abcd')
+            ->willReturn(['code' => 404, 'reason' => 'Not Found']);
+        (new testcourse())->set_events_api($eventsapi);
+        $module = new module();
+        $module->write_to_source($element);
+        $this->assertFalse($module->set_element_to_release($element));
     }
 }

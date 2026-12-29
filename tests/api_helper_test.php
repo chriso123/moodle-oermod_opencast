@@ -32,7 +32,7 @@ use ReflectionMethod;
 /**
  * Test api_helper
  *
- * @coversDefaultClass  \oermod_opencast\api_helper
+ * @covers \oermod_opencast\api_helper
  */
 final class api_helper_test extends \advanced_testcase {
     /**
@@ -61,10 +61,6 @@ final class api_helper_test extends \advanced_testcase {
 
     /**
      * Test load videos.
-     *
-     * @covers ::load_videos
-     * @covers ::reset_api
-     * @covers ::get_api
      *
      * @return void
      * @throws \dml_exception
@@ -100,10 +96,6 @@ final class api_helper_test extends \advanced_testcase {
     /**
      * Test load_videos when series is not found.
      *
-     * @covers ::load_videos
-     * @covers ::reset_api
-     * @covers ::get_api
-     *
      * @return void
      * @throws \dml_exception
      * @throws \moodle_exception
@@ -132,10 +124,6 @@ final class api_helper_test extends \advanced_testcase {
     /**
      * Test load_videos when no videos are attached to a series.
      *
-     * @covers ::load_videos
-     * @covers ::reset_api
-     * @covers ::get_api
-     *
      * @return void
      * @throws \dml_exception
      * @throws \moodle_exception
@@ -158,9 +146,6 @@ final class api_helper_test extends \advanced_testcase {
 
     /**
      * Test write_to_source
-     *
-     * @covers ::write_to_source
-     * @covers ::update_metadata
      *
      * @return void
      * @throws \dml_exception
@@ -235,8 +220,6 @@ final class api_helper_test extends \advanced_testcase {
     /**
      * Test add_published_info function.
      *
-     * @covers ::update_metadata
-     *
      * @return void
      * @throws \ReflectionException
      * @throws \dml_exception
@@ -266,8 +249,6 @@ final class api_helper_test extends \advanced_testcase {
     /**
      * Test licence_mapping
      *
-     * @covers ::licence_mapping
-     *
      * @return void
      */
     public function test_license_mapping(): void {
@@ -296,8 +277,6 @@ final class api_helper_test extends \advanced_testcase {
     /**
      * Test match_licence function.
      *
-     * @covers ::match_licence
-     *
      * @return void
      * @throws \Exception
      */
@@ -317,8 +296,6 @@ final class api_helper_test extends \advanced_testcase {
 
     /**
      * Test remove_write_permission
-     *
-     * @covers ::remove_write_permission
      *
      * @return void
      */
@@ -348,8 +325,6 @@ final class api_helper_test extends \advanced_testcase {
     /**
      * Test republish_metadata
      *
-     * @covers ::republish_metadata
-     *
      * @return void
      * @throws \dml_exception
      * @throws \moodle_exception
@@ -378,8 +353,6 @@ final class api_helper_test extends \advanced_testcase {
 
     /**
      * Test set_element_to_release function.
-     *
-     * @covers ::set_element_to_release
      *
      * @return void
      * @throws \dml_exception
@@ -441,8 +414,6 @@ final class api_helper_test extends \advanced_testcase {
     /**
      * Test get moodle licence of video method.
      *
-     * @covers ::get_moodle_licence_of_video
-     *
      * @return void
      * @throws \dml_exception
      * @throws \moodle_exception
@@ -476,5 +447,91 @@ final class api_helper_test extends \advanced_testcase {
         $testcourse->set_testapi();
         $licence = api_helper::get_moodle_licence_of_video($ocidentifier);
         $this->assertEquals('allrightsreserved', $licence);
+    }
+
+    /**
+     * Access rules of a video and the rules that have to be sent to Opencast.
+     *
+     * Every rule consists of role, action and allow.
+     *
+     * @return array
+     */
+    public static function acl_provider(): array {
+        $setting = "{{courseid}}_Instructor\r\nROLE_EXTERNAL";
+        $admin = ['ROLE_ADMIN', 'write', true];
+        $anonymous = ['ROLE_ANONYMOUS', 'read', true];
+        return [
+            'Nothing to do' => [$setting, [$admin, $anonymous], null],
+            'Add anonymous role' => [$setting, [$admin], [$admin, $anonymous]],
+            'Remove write permission of all courses' => [
+                $setting,
+                [$anonymous, ['1_Instructor', 'write', true], ['2_Instructor', 'write', true], ['1_Instructor', 'read', true]],
+                [$anonymous, ['1_Instructor', 'write', false], ['2_Instructor', 'write', false], ['1_Instructor', 'read', true]],
+            ],
+            'Do not add a second anonymous role' => [
+                $setting,
+                [['1_Instructor', 'write', true], $anonymous],
+                [['1_Instructor', 'write', false], $anonymous],
+            ],
+            'Anonymous role without permission' => [$setting, [['ROLE_ANONYMOUS', 'read', false]], [$anonymous]],
+            'Anonymous users are not allowed to write' => [
+                $setting,
+                [['ROLE_ANONYMOUS', 'write', true], $anonymous],
+                [['ROLE_ANONYMOUS', 'write', false], $anonymous],
+            ],
+            'Setting with empty lines' => ["_Instructor\r\n\r\n", [$admin, $anonymous], null],
+            'Setting with unix line breaks' => [
+                "_Instructor\nROLE_EXTERNAL",
+                [$anonymous, ['1_Instructor', 'write', true]],
+                [$anonymous, ['1_Instructor', 'write', false]],
+            ],
+            'Empty setting' => ['', [$admin, $anonymous], null],
+        ];
+    }
+
+    /**
+     * Test the access rules sent to Opencast.
+     *
+     * @dataProvider acl_provider
+     * @param string $setting
+     * @param array $current
+     * @param array|null $expected Null if no update is necessary
+     * @return void
+     */
+    public function test_set_element_to_release_acl(string $setting, array $current, ?array $expected): void {
+        set_config('rolestoremovewrite', $setting, 'oermod_opencast');
+        $sent = null;
+        $eventsapi = $this->createMock(\OpencastApi\Rest\OcEventsApi::class);
+        $eventsapi->method('getAcl')->willReturn([
+            'code' => 200,
+            'reason' => 'OK',
+            'body' => array_map(
+                static fn(array $rule): \stdClass => (object) array_combine(['role', 'action', 'allow'], $rule),
+                $current
+            ),
+        ]);
+        $eventsapi->method('updateAcl')->willReturnCallback(static function ($id, $acl) use (&$sent): array {
+            $sent = array_map(static fn(\stdClass $rule): array => [$rule->role, $rule->action, $rule->allow], $acl);
+            return ['code' => 204, 'reason' => 'No Content', 'body' => ''];
+        });
+        $testcourse = new testcourse();
+        $testcourse->set_events_api($eventsapi);
+        $this->assertTrue(api_helper::set_element_to_release($testcourse->generate_opencast_identifier('abcd')));
+        $this->assertSame($expected, $sent);
+    }
+
+    /**
+     * Test that the release fails when Opencast does not accept the new access rules.
+     *
+     * @return void
+     */
+    public function test_set_element_to_release_update_fails(): void {
+        $eventsapi = $this->createMock(\OpencastApi\Rest\OcEventsApi::class);
+        $eventsapi->method('getAcl')->willReturn(['code' => 200, 'reason' => 'OK', 'body' => []]);
+        $eventsapi->expects($this->once())->method('updateAcl')
+            ->willReturn(['code' => 403, 'reason' => 'Forbidden', 'body' => '']);
+        $testcourse = new testcourse();
+        $testcourse->set_events_api($eventsapi);
+        $this->assertFalse(api_helper::set_element_to_release($testcourse->generate_opencast_identifier('abcd')));
     }
 }

@@ -30,7 +30,7 @@ use oermod_opencast\task\check_released_videos_task;
 /**
  * Test check_released_videos_task
  *
- * @coversDefaultClass  \oermod_opencast\task\check_released_videos_task
+ * @covers \oermod_opencast\task\check_released_videos_task
  */
 final class check_released_videos_task_test extends \advanced_testcase {
     /**
@@ -61,8 +61,6 @@ final class check_released_videos_task_test extends \advanced_testcase {
     /**
      * Test get_name.
      *
-     * @covers ::get_name
-     *
      * @return void
      */
     public function test_get_name(): void {
@@ -75,8 +73,6 @@ final class check_released_videos_task_test extends \advanced_testcase {
      *
      * The used functions are already tested in the other unit tests.
      * This runs through the task and checks if everything is called appropriately.
-     *
-     * @covers ::execute
      *
      * @return void
      * @throws \dml_exception
@@ -145,5 +141,83 @@ final class check_released_videos_task_test extends \advanced_testcase {
         $messages = $sink->get_messages();
         $sink->close();
         $this->assertCount(1, $messages);
+    }
+
+    /**
+     * Access rules and licence of a released video and the expected error in the message.
+     *
+     * @return array
+     */
+    public static function video_provider(): array {
+        $anonymous = ['ROLE_ANONYMOUS', 'read', true];
+        return [
+            'Everything correct' => [[$anonymous, ['ROLE_ADMIN', 'write', true]], 'CC-BY', null],
+            'Public domain' => [[$anonymous], 'CC0', null],
+            'Write permission has been removed' => [[$anonymous, ['1_Instructor', 'write', false]], 'CC-BY', null],
+            'Teacher can write' => [[$anonymous, ['1_Instructor', 'write', true]], 'CC-BY', 'message:tofixvideos_body'],
+            'Not public' => [[['1_Learner', 'read', true]], 'CC-BY', 'message:tofixvideos_body'],
+            'Public access is denied' => [[['ROLE_ANONYMOUS', 'read', false]], 'CC-BY', 'message:tofixvideos_body'],
+            'Wrong licence' => [[$anonymous], 'ALLRIGHTS', 'message:wronglicencevideos_body'],
+        ];
+    }
+
+    /**
+     * Test which errors are found by the task.
+     *
+     * The setting contains an empty line, this must not match all roles.
+     *
+     * @dataProvider video_provider
+     * @param array $rules
+     * @param string $licence
+     * @param string|null $error
+     * @return void
+     */
+    public function test_execute_finds_errors(array $rules, string $licence, ?string $error): void {
+        set_config('rolestoremovewrite', "{{courseid}}_Instructor\r\n", 'oermod_opencast');
+        $eventsapi = $this->createMock(\OpencastApi\Rest\OcEventsApi::class);
+        $eventsapi->method('getAcl')->willReturn([
+            'code' => 200,
+            'reason' => 'OK',
+            'body' => array_map(
+                static fn(array $rule): \stdClass => (object) array_combine(['role', 'action', 'allow'], $rule),
+                $rules
+            ),
+        ]);
+        $eventsapi->method('getMetadata')->willReturn([
+            'code' => 200,
+            'reason' => 'OK',
+            'body' => [(object) ['id' => 'license', 'value' => $licence]],
+        ]);
+        $testcourse = new testcourse();
+        $testcourse->insert_to_snapshot_table(5, $testcourse->generate_opencast_identifier('abcd'));
+        $testcourse->set_events_api($eventsapi);
+
+        $sink = $this->redirectMessages();
+        (new check_released_videos_task())->execute();
+        $messages = $sink->get_messages();
+        $this->assertCount($error ? 1 : 0, $messages);
+        if ($error) {
+            // Every section of the message starts with a heading, the video has to be listed in the correct one only.
+            foreach (explode('<h3>', $messages[0]->fullmessagehtml) as $section) {
+                $expected = str_starts_with($section, get_string($error, 'oermod_opencast'));
+                $this->assertSame($expected, str_contains($section, 'Unit test'), $section);
+            }
+        }
+    }
+
+    /**
+     * Test that nothing is sent when there are no released videos.
+     *
+     * @return void
+     */
+    public function test_execute_without_videos(): void {
+        $testcourse = new testcourse();
+        $testcourse->insert_to_snapshot_table(5, $testcourse->generate_identifier('abcd'));
+        $eventsapi = $this->createMock(\OpencastApi\Rest\OcEventsApi::class);
+        $eventsapi->expects($this->never())->method('getAcl');
+        $testcourse->set_events_api($eventsapi);
+        $sink = $this->redirectMessages();
+        (new check_released_videos_task())->execute();
+        $this->assertCount(0, $sink->get_messages());
     }
 }

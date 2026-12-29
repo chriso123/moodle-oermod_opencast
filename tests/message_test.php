@@ -30,7 +30,7 @@ use local_oer\logger;
 /**
  * Test message_test
  *
- * @coversDefaultClass  \oermod_opencast\message
+ * @covers \oermod_opencast\message
  */
 final class message_test extends \advanced_testcase {
     /**
@@ -60,10 +60,6 @@ final class message_test extends \advanced_testcase {
 
     /**
      * Test send_missing_videos function.
-     *
-     * @covers ::send_missingvideos
-     * @covers ::get_users
-     * @covers ::get_video_list_for_message
      *
      * @return void
      * @throws \dml_exception

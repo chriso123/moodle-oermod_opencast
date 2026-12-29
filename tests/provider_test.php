@@ -30,17 +30,17 @@ use oermod_opencast\privacy\provider;
 /**
  * Class provider_test
  *
- * @coversDefaultClass \oermod_opencast\privacy\provider
+ * @covers \oermod_opencast\privacy\provider
  */
 final class provider_test extends \advanced_testcase {
     /**
      * Test string of language identifier.
      *
      * @return void
-     * @covers ::get_reason
      */
     public function test_get_reason(): void {
         $this->resetAfterTest();
         $this->assertEquals('privacy:metadata', provider::get_reason());
+        $this->assertTrue(get_string_manager()->string_exists(provider::get_reason(), 'oermod_opencast'));
     }
 }
