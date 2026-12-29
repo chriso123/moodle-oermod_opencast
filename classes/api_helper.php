@@ -331,8 +331,12 @@ class api_helper {
                 case $anonymousrole:
                     $result = self::remove_write_permission($role, $key, $aclsettings);
                     $update = $update ?: $result;
-                    if (!$update) {
+                    if ($role->action == 'read') {
                         $found = true;
+                        if (!$role->allow) {
+                            $aclsettings[$key]->allow = true;
+                            $update = true;
+                        }
                     }
                     break;
                 default:
