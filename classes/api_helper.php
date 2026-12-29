@@ -361,7 +361,7 @@ class api_helper {
 
         if ($update) {
             $response = $api->opencastapi->eventsApi->updateAcl($decompose->value, $aclsettings);
-            if (!$response) {
+            if (empty($response) || !in_array($response['code'], [200, 204])) {
                 return false;
             }
         }
