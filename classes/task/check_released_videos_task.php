@@ -105,9 +105,7 @@ class check_released_videos_task extends scheduled_task {
         // Step 3: Check if videos are still publicly available and teachers cannot delete them.
         $tofix = [];
         $wronglicence = [];
-        $roles = get_config('oermod_opencast', 'rolestoremovewrite');
-        $roles = str_replace('{{courseid}}', '', $roles); // Remove placeholder for comparison.
-        $roles = explode("\r\n", $roles);
+        $roles = api_helper::get_roles_to_remove_write();
         foreach ($found as $snapshot) {
             $anonymous = false;
             $canwrite = false;

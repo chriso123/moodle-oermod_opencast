@@ -228,6 +228,22 @@ class api_helper {
     }
 
     /**
+     * Get the role names from the setting, that are not allowed to write after a release.
+     *
+     * To reach all _instructor roles across courses, the courseid is replaced with an empty string.
+     * So the roles of a video have to be compared with a part of the name.
+     * Empty lines are removed, as an empty string would be part of every role.
+     *
+     * @return string[]
+     * @throws \dml_exception
+     */
+    public static function get_roles_to_remove_write(): array {
+        $roles = str_replace('{{courseid}}', '', (string) get_config('oermod_opencast', 'rolestoremovewrite'));
+        $roles = array_map('trim', preg_split('/\R/', $roles));
+        return array_values(array_filter($roles, static fn(string $role): bool => $role !== ''));
+    }
+
+    /**
      * Remove the write flag from an ACL role.
      *
      * @param \stdClass $role
@@ -308,11 +324,7 @@ class api_helper {
         // All entries have to be returned, else they will be deleted.
         // Test if anonymous is already in the list, if true, test allow and action.
         // If false, add it to the list.
-        // To reach all _instructor roles across courses, the courseid is replaced with an empty string.
-        // Below is tested if the role contains the string from the setting without the courseid.
-        $removewrite = get_config('oermod_opencast', 'rolestoremovewrite');
-        $removewrite = str_replace('{{courseid}}', '', $removewrite);
-        $list = explode("\r\n", $removewrite);
+        $list = self::get_roles_to_remove_write();
         $aclsettings = $response['body'];
         foreach ($aclsettings as $key => $role) {
             switch ($role->role) {
