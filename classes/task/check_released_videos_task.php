@@ -113,7 +113,7 @@ class check_released_videos_task extends scheduled_task {
                 $wronglicence[$snapshot['snapshot']->identifier] = $snapshot;
             }
             foreach ($snapshot['response']['body'] as $permission) {
-                if ($permission->role == 'ROLE_ANONYMOUS') {
+                if ($permission->role == 'ROLE_ANONYMOUS' && $permission->action == 'read' && $permission->allow) {
                     $anonymous = true;
                 }
                 // When a video is released, all courses where the video is linked should lose writing capability.
