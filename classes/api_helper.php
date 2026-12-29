@@ -62,7 +62,7 @@ class api_helper {
             self::$api = $api;
         } else if (self::$api == null) {
             $settings = settings_api::get_default_ocinstance();
-            self::$api = new api($settings->id);
+            self::$api = api::get_instance($settings->id);
         }
         return self::$api;
     }
