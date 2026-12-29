@@ -148,7 +148,8 @@ class module implements \local_oer\modules\module {
             $result = $minutes > 0 ? $minutes . 'min' : '';
             $result .= $minutes > 0 && $seconds > 0 ? ' ' : '';
             $result .= $seconds > 0 ? $seconds . 's' : '';
-            if (!empty($result)) { // Not every video has set correct length.
+            // Not every video has set correct length.
+            if (!empty($result)) {
                 $element->add_information('duration', 'oermod_opencast', $result, 'duration', $milliseconds);
             }
             $elements->add_element($element);
